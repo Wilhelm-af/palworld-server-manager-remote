@@ -3,6 +3,21 @@
 All notable changes to Palworld Server Manager are documented here.
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **Manage servers on another machine (remote worlds).** A new **Connect to remote
+  server** option under *Your worlds → New world* registers a Palworld server running
+  elsewhere (a VPS, home server, or one reached through a tunnel) and administers it
+  purely over Palworld's official REST API. Connect by **host + port** (with an optional
+  HTTPS switch) or by a **full base URL** for tunnel/reverse-proxy setups, authenticate
+  with the server's admin password, and use **Test connection** to confirm reachability
+  before adding. Remote worlds surface live status, the player list, kick/ban/unban,
+  announcements, save, a graceful remote shutdown, and their own Discord relay. Features
+  that need access to the server's own machine — starting the process, console logs,
+  backups, mods, updates, and CPU/RAM usage — are gated off for remote worlds, and the
+  crash guardian skips them.
+
 ## [1.4.0] — 2026-07-09
 
 ### Changed

@@ -107,7 +107,13 @@ export default function WorldDetail() {
           </div>
           <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
             <button className="btn btn-ghost" onClick={() => setCustomizing(true)} title="Customize"><Icon name="image" /> Customize</button>
-            {running ? (
+            {world.remote ? (
+              // Remote worlds: no local process to start/restart/update. Only a
+              // graceful REST shutdown is possible while the server is up.
+              running && (
+                <button className="btn btn-danger" disabled={busy} onClick={() => act("stop")}><Icon name="stop" /> Stop</button>
+              )
+            ) : running ? (
               <>
                 <button className="btn btn-ghost" disabled={busy} onClick={() => act("restart")}><Icon name="restart" /> Restart</button>
                 <button className="btn btn-danger" disabled={busy} onClick={() => act("stop")}><Icon name="stop" /> Stop</button>
@@ -115,7 +121,9 @@ export default function WorldDetail() {
             ) : (
               <button className="btn btn-primary" disabled={busy} onClick={() => act("start")}><Icon name="play" /> {busy === "start" ? "Starting…" : "Start"}</button>
             )}
-            <button className="btn btn-amber" disabled={busy || running || world.status === "updating"} onClick={doUpdate}><Icon name="download" /> {busy === "update" || world.status === "updating" ? "Updating…" : "Update"}</button>
+            {!world.remote && (
+              <button className="btn btn-amber" disabled={busy || running || world.status === "updating"} onClick={doUpdate}><Icon name="download" /> {busy === "update" || world.status === "updating" ? "Updating…" : "Update"}</button>
+            )}
           </div>
         </div>
 
@@ -134,14 +142,21 @@ export default function WorldDetail() {
         </div>
       </div>
 
-      {/* Tabs */}
+      {/* Tabs — remote worlds only expose what the REST API can do (no local
+          console, settings file, backups, schedule or mods). */}
+      {(() => {
+        const REMOTE_TABS = new Set(["overview", "players", "discord", "admin"]);
+        const visibleTabs = world.remote ? TABS.filter((t) => REMOTE_TABS.has(t.id)) : TABS;
+        return (
       <div style={{ display: "flex", gap: "0.4rem", marginBottom: "1rem", flexWrap: "wrap" }}>
-        {TABS.map((t) => (
+        {visibleTabs.map((t) => (
           <button key={t.id} className={`btn ${tab === t.id ? "btn-primary" : "btn-ghost"}`} onClick={() => setTab(t.id)}>
             <Icon name={t.icon} size={16} /> {t.label}
           </button>
         ))}
       </div>
+        );
+      })()}
 
       <div className="panel" style={{ padding: "1.3rem" }}>
         {tab === "overview" && <Overview world={world} live={live} events={events} sessions={sessions} onDelete={() => setDeleting(true)} />}
@@ -278,10 +293,33 @@ function QuickStat({ label, value }) {
 
 function ConnectionBar({ world }) {
   const [copied, setCopied] = useState(null);
-  const url = `127.0.0.1:${world.game_port}`;
   const copy = (text, which) => {
     try { navigator.clipboard.writeText(text); setCopied(which); setTimeout(() => setCopied(null), 1500); } catch {}
   };
+  // Remote worlds: players join at the remote host, not this PC. Only show a
+  // connect line when a game port was provided.
+  if (world.remote) {
+    if (!world.game_port) return null;
+    const rurl = `${world.rest_api_host || "server"}:${world.game_port}`;
+    return (
+      <div style={{ marginTop: "1.1rem", display: "flex", gap: "0.6rem", flexWrap: "wrap", alignItems: "center" }}>
+        <div className="panel-inset" style={{ display: "flex", alignItems: "center", gap: "0.7rem", padding: "0.55rem 0.9rem", flex: 1, minWidth: 260 }}>
+          <Icon name="globe" size={16} />
+          <div style={{ lineHeight: 1.2 }}>
+            <div className="subtle" style={{ fontSize: "0.64rem", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.05em" }}>Connect (players)</div>
+            <code style={{ fontSize: "0.95rem", fontWeight: 700 }}>{rurl}</code>
+          </div>
+          <button className="btn btn-ghost" style={{ marginLeft: "auto", padding: "0.35rem 0.7rem", fontSize: "0.78rem" }} onClick={() => copy(rurl, "remote")}>
+            {copied === "remote" ? "Copied!" : "Copy"}
+          </button>
+        </div>
+        <div className="subtle" style={{ fontSize: "0.72rem", fontWeight: 600, maxWidth: 320 }}>
+          In Palworld: <b>Join Multiplayer → Connect via IP</b> and paste the server&apos;s public address on the game (UDP) port.
+        </div>
+      </div>
+    );
+  }
+  const url = `127.0.0.1:${world.game_port}`;
   return (
     <div style={{ marginTop: "1.1rem", display: "flex", gap: "0.6rem", flexWrap: "wrap", alignItems: "center" }}>
       <div className="panel-inset" style={{ display: "flex", alignItems: "center", gap: "0.7rem", padding: "0.55rem 0.9rem", flex: 1, minWidth: 260 }}>

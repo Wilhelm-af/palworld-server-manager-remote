@@ -12,21 +12,25 @@ export const runtime = "nodejs";
 export async function GET(_req, { params }) {
   let w = dbm.getWorld(params.id);
   if (!w) return NextResponse.json({ ok: false, error: "not found" }, { status: 404 });
-  if (!w.build_id) {
+  // Remote worlds own no local install, so there's no Steam manifest to read.
+  if (!w.remote && !w.build_id) {
     try {
       const bid = steam.readInstalledBuildId(w.install_dir);
       if (bid) w = dbm.updateWorld(params.id, { build_id: bid });
     } catch {}
   }
-  const running = sup.isRunning(w.world_id) || sup.pidAlive(w.process_id);
+  // For remote worlds "running" means the REST API answers; for local worlds it
+  // means we own a live process. Poll the API when either is (or may be) up.
+  let running = w.remote ? false : (sup.isRunning(w.world_id) || sup.pidAlive(w.process_id));
   let info = null, players = null, metrics = null, settings = null;
-  if (running && w.rest_api_enabled) {
+  if ((running || w.remote) && w.rest_api_enabled) {
     [info, players, metrics, settings] = await Promise.all([
       rest.info(w).catch(() => null),
       rest.players(w).catch(() => null),
       rest.metrics(w).catch(() => null),
       rest.settings(w).catch(() => null),
     ]);
+    if (w.remote) running = !!(info || players || metrics);
     // session diff (join/leave) — persist events
     try { diffSessions(w.world_id, players?.players || []); } catch {}
   }
@@ -34,9 +38,11 @@ export async function GET(_req, { params }) {
   const sessions = dbm.listSessions(w.world_id, 30);
   const schedules = dbm.listSchedules(w.world_id);
   const backups = dbm.listBackups(w.world_id);
+  // Remote worlds have no persistent status column to trust — derive it from liveness.
+  const status = w.remote ? (running ? "running" : "stopped") : w.status;
   return NextResponse.json({
     ok: true,
-    world: { ...w, running },
+    world: { ...w, running, status },
     live: { info, players, metrics, settings },
     events, sessions, schedules, backups,
   });
@@ -67,7 +73,7 @@ export async function PATCH(req, { params }) {
     dbm.logEvent(params.id, "settings", `Install folder changed to ${info.installDir}`);
   }
 
-  const allowed = ["display_name", "admin_password", "autostart", "crash_guard", "rest_api_enabled", "extra_args", "game_port", "query_port", "rest_api_port", "rcon_port", "community_server", "mods_enabled", "discord_webhook", "notify_events", "discord_relay_chat"];
+  const allowed = ["display_name", "admin_password", "autostart", "crash_guard", "rest_api_enabled", "extra_args", "game_port", "query_port", "rest_api_port", "rcon_port", "community_server", "mods_enabled", "discord_webhook", "notify_events", "discord_relay_chat", "rest_api_host", "rest_api_tls", "rest_api_base"];
   const clean = {};
   for (const k of allowed) if (k in patch) clean[k] = patch[k];
   // notify_events is stored as a JSON string column; accept an object from the client.
@@ -75,9 +81,12 @@ export async function PATCH(req, { params }) {
     clean.notify_events = JSON.stringify(clean.notify_events);
   }
   if ("discord_relay_chat" in clean) clean.discord_relay_chat = clean.discord_relay_chat ? 1 : 0;
+  if ("rest_api_tls" in clean) clean.rest_api_tls = clean.rest_api_tls ? 1 : 0;
+  if ("rest_api_base" in clean) clean.rest_api_base = (clean.rest_api_base || "").trim() || null;
   const updated = dbm.updateWorld(params.id, clean);
-  // if network fields changed and install exists, re-apply ini
-  if (fs.existsSync(updated.install_dir)) {
+  // if network fields changed and a LOCAL install exists, re-apply ini. Remote
+  // worlds have no on-disk install to write settings into.
+  if (!updated.remote && updated.install_dir && fs.existsSync(updated.install_dir)) {
     try { ini.applyWorldNetworkSettings(updated.install_dir, updated); } catch {}
   }
   return NextResponse.json({ ok: true, world: updated });

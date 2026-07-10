@@ -10,6 +10,7 @@ export default function CreateWorldModal({ onClose, onDone }) {
         {mode === "choose" && <ChooseMode onPick={setMode} onClose={onClose} />}
         {mode === "new" && <NewInstall onBack={() => setMode("choose")} onClose={onClose} onDone={onDone} />}
         {mode === "existing" && <ExistingInstall onBack={() => setMode("choose")} onClose={onClose} onDone={onDone} />}
+        {mode === "remote" && <RemoteConnect onBack={() => setMode("choose")} onClose={onClose} onDone={onDone} />}
       </div>
     </Overlay>
   );
@@ -20,7 +21,8 @@ function ChooseMode({ onPick, onClose }) {
     <div>
       <Header title="Add a world" onClose={onClose} />
       <p className="subtle" style={{ fontWeight: 600, marginTop: 0, marginBottom: "1.2rem" }}>
-        Install a fresh Palworld dedicated server, or register a server you already have on disk.
+        Install a fresh Palworld dedicated server, register one you already have on disk, or connect
+        to a server running on another machine over its REST API.
       </p>
       <div style={{ display: "grid", gap: "0.7rem" }}>
         <ModeCard icon="download" title="Install new server"
@@ -29,6 +31,9 @@ function ChooseMode({ onPick, onClose }) {
         <ModeCard icon="folder" title="Use existing install"
           desc="Point to a PalServer folder you already downloaded. No re-download."
           onClick={() => onPick("existing")} />
+        <ModeCard icon="globe" title="Connect to remote server"
+          desc="Manage a server on another machine or VPS over the Palworld REST API — players, kick/ban, announce, save & shutdown."
+          onClick={() => onPick("remote")} />
       </div>
     </div>
   );
@@ -200,6 +205,120 @@ function ExistingInstall({ onBack, onClose, onDone }) {
           </Actions>
         </div>
       )}
+    </div>
+  );
+}
+
+/* ---------- Connect to remote server (REST-managed) ---------- */
+function RemoteConnect({ onBack, onClose, onDone }) {
+  const [name, setName] = useState("Remote World");
+  const [conn, setConn] = useState("hostport"); // hostport | url
+  const [host, setHost] = useState("");
+  const [port, setPort] = useState(8212);
+  const [tls, setTls] = useState(false);
+  const [baseUrl, setBaseUrl] = useState("");
+  const [gamePort, setGamePort] = useState(8211);
+  const [password, setPassword] = useState("");
+  const [testing, setTesting] = useState(false);
+  const [test, setTest] = useState(null); // { ok, ... }
+  const [saving, setSaving] = useState(false);
+
+  function payload() {
+    if (conn === "url") {
+      return { display_name: name, rest_api_base: baseUrl.trim(), admin_password: password, game_port: gamePort || 0 };
+    }
+    return { display_name: name, rest_api_host: host.trim(), rest_api_port: port, rest_api_tls: tls, admin_password: password, game_port: gamePort || 0 };
+  }
+
+  const runTest = async () => {
+    setTesting(true); setTest(null);
+    try {
+      const r = await api("/api/worlds/remote/test", { method: "POST", body: payload() });
+      setTest(r);
+      if (!r.ok) toast(r.error || "Could not reach the server", "error");
+    } catch (e) { setTest({ ok: false, error: e.message }); toast(e.message, "error"); }
+    finally { setTesting(false); }
+  };
+
+  const add = async () => {
+    setSaving(true);
+    try {
+      await api("/api/worlds/remote", { method: "POST", body: payload() });
+      toast("Remote server connected", "success");
+      onDone();
+    } catch (e) { toast(e.message, "error"); }
+    finally { setSaving(false); }
+  };
+
+  return (
+    <div>
+      <Header title="Connect to remote server" onClose={onClose} onBack={onBack} />
+      <p className="subtle" style={{ fontWeight: 600, marginTop: 0, marginBottom: "1rem", fontSize: "0.84rem" }}>
+        The manager talks to a server on another machine over Palworld&apos;s official REST API. You get
+        live status, players, kick/ban, announce, save and remote shutdown. Starting, console logs,
+        backups and mods aren&apos;t available remotely — those need access to the server&apos;s own machine.
+      </p>
+      <div style={{ display: "grid", gap: "0.9rem" }}>
+        <Field label="World name"><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></Field>
+
+        <div>
+          <label className="label">Connection</label>
+          <div style={{ display: "flex", gap: "0.5rem" }}>
+            <button className={`btn ${conn === "hostport" ? "btn-primary" : "btn-ghost"}`} onClick={() => setConn("hostport")}>Host &amp; port</button>
+            <button className={`btn ${conn === "url" ? "btn-primary" : "btn-ghost"}`} onClick={() => setConn("url")}>Full URL (tunnel/proxy)</button>
+          </div>
+        </div>
+
+        {conn === "hostport" ? (
+          <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: "0.6rem" }}>
+            <Field label="Host / IP" hint="The REST API port must be reachable from this machine (LAN or port-forward).">
+              <input className="input" value={host} onChange={(e) => setHost(e.target.value)} placeholder="e.g. 203.0.113.10 or pal.example.com" />
+            </Field>
+            <Field label="REST API port">
+              <input className="input" type="number" value={port} onChange={(e) => setPort(parseInt(e.target.value || "0", 10))} />
+            </Field>
+            <label style={{ gridColumn: "1 / -1", display: "flex", alignItems: "center", gap: "0.5rem", fontWeight: 600, fontSize: "0.86rem", cursor: "pointer" }}>
+              <input type="checkbox" checked={tls} onChange={(e) => setTls(e.target.checked)} />
+              Use HTTPS (only if the port is served over TLS)
+            </label>
+          </div>
+        ) : (
+          <Field label="Base URL" hint="Full URL where the REST API is reachable, e.g. through a tunnel or reverse proxy. The manager appends /v1/api/… itself.">
+            <input className="input" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://pal.example.com" />
+          </Field>
+        )}
+
+        <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: "0.6rem" }}>
+          <Field label="Admin password" hint="The server's AdminPassword — used for REST Basic auth.">
+            <input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          </Field>
+          <Field label="Game port" hint="For the players' Connect box. Optional.">
+            <input className="input" type="number" value={gamePort} onChange={(e) => setGamePort(parseInt(e.target.value || "0", 10))} />
+          </Field>
+        </div>
+
+        {test && test.ok && (
+          <div className="panel-inset" style={{ padding: "0.8rem 0.9rem", borderLeft: "3px solid var(--green-bright)" }}>
+            <div style={{ fontWeight: 700, fontSize: "0.88rem", marginBottom: 4 }}>✓ Connected to the server</div>
+            <div className="subtle" style={{ fontSize: "0.8rem", fontWeight: 600, display: "grid", gap: 2 }}>
+              <span>Name: {test.info?.servername || "—"}</span>
+              <span>Version: {test.info?.version || "—"}</span>
+              {test.players != null && <span>Players online: {test.players}</span>}
+            </div>
+          </div>
+        )}
+        {test && !test.ok && (
+          <div className="panel-inset" style={{ padding: "0.7rem 0.9rem", borderLeft: "3px solid var(--red)", fontWeight: 600, fontSize: "0.86rem" }}>
+            {test.error}
+          </div>
+        )}
+
+        <Actions>
+          <button className="btn btn-ghost" onClick={onClose}>Cancel</button>
+          <button className="btn btn-subtle" onClick={runTest} disabled={testing || !password}>{testing ? "Testing…" : "Test connection"}</button>
+          <button className="btn btn-primary" onClick={add} disabled={saving || !password}><Icon name="plus" /> {saving ? "Adding…" : "Add server"}</button>
+        </Actions>
+      </div>
     </div>
   );
 }

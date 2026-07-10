@@ -89,6 +89,33 @@ section. This is a recommendation, not a requirement.
 
 ---
 
+## Managing a server on another machine (remote)
+
+If your Palworld server already runs somewhere else — a VPS, a home server, a friend's
+box — you don't have to install it locally to administer it. On **Your worlds → New world**
+pick **Connect to remote server** and point the manager at that server's **REST API**:
+
+- **Host & port** — the server's IP/hostname and its REST API port, with an optional
+  **HTTPS** switch.
+- **Full URL** — for a server reached through a tunnel or reverse proxy
+  (e.g. `https://pal.example.com`); the manager appends `/v1/api/…` itself.
+
+Authentication uses the server's **admin password** (the same `AdminPassword` the REST API
+expects). Use **Test connection** to confirm it's reachable before adding it.
+
+A remote world gives you everything the official REST API can do: **live status, the player
+list, kick / ban / unban, announcements, save, and a graceful remote shutdown**, plus its
+own **Discord** relay. It cannot do the things that need access to the server's own machine —
+**starting the process, console logs, backups, mods, updates, and CPU/RAM usage** — so those
+tabs are hidden for remote worlds; run them from a manager installed on the server itself.
+
+> For this to work the server must have `RESTAPIEnabled=true` and its REST API port must be
+> reachable from the machine running the manager. Keep that port restricted to trusted
+> networks (LAN, VPN, or an authenticated tunnel) rather than exposing it to the open
+> internet — REST auth is a single shared password over Basic auth.
+
+---
+
 ## Dedicated vs community servers
 
 A **community server** is the same as a dedicated server, except it also appears in

@@ -11,7 +11,7 @@ export const runtime = "nodejs";
 // Back-fill a missing build id from the on-disk Steam manifest so worlds that
 // were adopted (or missed capture at install time) still show their build.
 function ensureBuildId(w) {
-  if (w.build_id) return w;
+  if (w.remote || w.build_id) return w; // remote worlds have no local install/manifest
   try {
     const bid = steam.readInstalledBuildId(w.install_dir);
     if (bid) {
@@ -27,15 +27,18 @@ export async function GET() {
   const worlds = dbm.listWorlds().map(ensureBuildId);
   const enriched = await Promise.all(
     worlds.map(async (w) => {
-      const running = sup.isRunning(w.world_id) || sup.pidAlive(w.process_id);
+      // Remote worlds are "running" when their REST API answers; local worlds when
+      // we own a live process.
+      let running = w.remote ? false : (sup.isRunning(w.world_id) || sup.pidAlive(w.process_id));
       let live = null, apiUp = false;
-      if (running && w.rest_api_enabled) {
+      if ((running || w.remote) && w.rest_api_enabled) {
         try {
           const [metrics, players] = await Promise.all([
             rest.metrics(w).catch(() => null),
             rest.players(w).catch(() => null),
           ]);
           apiUp = !!(metrics || players);
+          if (w.remote) running = apiUp;
           live = {
             uptime: metrics?.uptime ?? null,
             fps: metrics?.serverfps ?? metrics?.fps ?? null,
@@ -46,7 +49,8 @@ export async function GET() {
         } catch {}
       }
       const updateAvailable = !!(w.build_id && w.latest_known_build_id && w.build_id !== w.latest_known_build_id);
-      return { ...w, running, apiUp, live, updateAvailable };
+      const status = w.remote ? (running ? "running" : "stopped") : w.status;
+      return { ...w, running, status, apiUp, live, updateAvailable };
     })
   );
   return NextResponse.json({ ok: true, worlds: enriched });
