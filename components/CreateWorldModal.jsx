@@ -11,6 +11,7 @@ export default function CreateWorldModal({ onClose, onDone }) {
         {mode === "new" && <NewInstall onBack={() => setMode("choose")} onClose={onClose} onDone={onDone} />}
         {mode === "existing" && <ExistingInstall onBack={() => setMode("choose")} onClose={onClose} onDone={onDone} />}
         {mode === "remote" && <RemoteConnect onBack={() => setMode("choose")} onClose={onClose} onDone={onDone} />}
+        {mode === "agent" && <AgentConnect onBack={() => setMode("choose")} onClose={onClose} onDone={onDone} />}
       </div>
     </Overlay>
   );
@@ -34,6 +35,9 @@ function ChooseMode({ onPick, onClose }) {
         <ModeCard icon="globe" title="Connect to remote server"
           desc="Manage a server on another machine or VPS over the Palworld REST API — players, kick/ban, announce, save & shutdown."
           onClick={() => onPick("remote")} />
+        <ModeCard icon="terminal" title="Connect via PSM agent"
+          desc="Full control of a server on another machine running a PSM agent — start/stop, live console, backups and players."
+          onClick={() => onPick("agent")} />
       </div>
     </div>
   );
@@ -317,6 +321,85 @@ function RemoteConnect({ onBack, onClose, onDone }) {
           <button className="btn btn-ghost" onClick={onClose}>Cancel</button>
           <button className="btn btn-subtle" onClick={runTest} disabled={testing || !password}>{testing ? "Testing…" : "Test connection"}</button>
           <button className="btn btn-primary" onClick={add} disabled={saving || !password}><Icon name="plus" /> {saving ? "Adding…" : "Add server"}</button>
+        </Actions>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- Connect via PSM agent (full remote control) ---------- */
+function AgentConnect({ onBack, onClose, onDone }) {
+  const [url, setUrl] = useState("");
+  const [token, setToken] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [worlds, setWorlds] = useState(null); // null = not fetched yet
+  const [attaching, setAttaching] = useState(null);
+
+  const connect = async () => {
+    setLoading(true); setWorlds(null);
+    try {
+      const r = await api("/api/agent/worlds", { method: "POST", body: { agent_url: url.trim(), agent_token: token.trim() } });
+      if (!r.ok) { toast(r.error || "Couldn't reach the agent", "error"); setWorlds(null); }
+      else setWorlds(r.worlds || []);
+    } catch (e) { toast(e.message, "error"); }
+    finally { setLoading(false); }
+  };
+
+  const attach = async (w) => {
+    setAttaching(w.world_id);
+    try {
+      await api("/api/agent/attach", { method: "POST", body: { agent_url: url.trim(), agent_token: token.trim(), agent_world_id: w.world_id, display_name: w.display_name } });
+      toast(`Connected to ${w.display_name}`, "success");
+      onDone();
+    } catch (e) { toast(e.message, "error"); setAttaching(null); }
+  };
+
+  return (
+    <div>
+      <Header title="Connect via PSM agent" onClose={onClose} onBack={onBack} />
+      <p className="subtle" style={{ fontWeight: 600, marginTop: 0, marginBottom: "1rem", fontSize: "0.84rem" }}>
+        Run the <b>PSM agent</b> on the machine that hosts your servers (<code>npm run agent</code>),
+        then paste its address and access token here to manage its worlds with full control —
+        start/stop, live console, backups and players.
+      </p>
+      <div style={{ display: "grid", gap: "0.9rem" }}>
+        <Field label="Agent URL" hint="Where the agent is reachable from this machine (LAN, VPN, or an HTTPS proxy).">
+          <input className="input" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://192.168.1.50:4317" />
+        </Field>
+        <Field label="Access token" hint="Printed by the agent on startup (and saved to its agent-token.txt).">
+          <input className="input" type="password" value={token} onChange={(e) => setToken(e.target.value)} />
+        </Field>
+        <div style={{ display: "flex", justifyContent: "flex-end" }}>
+          <button className="btn btn-subtle" onClick={connect} disabled={loading || !url.trim()}>{loading ? "Connecting…" : "Connect"}</button>
+        </div>
+
+        {worlds && worlds.length === 0 && (
+          <div className="panel-inset" style={{ padding: "0.8rem 0.9rem", fontWeight: 600, fontSize: "0.86rem" }}>
+            The agent is reachable but has no worlds yet. Create one on the agent machine first.
+          </div>
+        )}
+        {worlds && worlds.length > 0 && (
+          <div>
+            <label className="label">Worlds on this agent</label>
+            <div style={{ display: "grid", gap: "0.5rem" }}>
+              {worlds.map((w) => (
+                <div key={w.world_id} className="panel-inset" style={{ display: "flex", alignItems: "center", gap: "0.8rem", padding: "0.7rem 0.9rem" }}>
+                  <span className={`statdot bg-${w.running ? "running" : "stopped"}`} />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 700 }}>{w.display_name}</div>
+                    <div className="subtle" style={{ fontSize: "0.74rem", fontWeight: 600 }}>{w.running ? "Running" : "Stopped"} · game port {w.game_port}</div>
+                  </div>
+                  {w.already_attached
+                    ? <span className="chip" style={{ background: "var(--card-2)", border: "1px solid var(--line)" }}>Connected</span>
+                    : <button className="btn btn-primary" style={{ padding: "0.35rem 0.8rem" }} disabled={attaching === w.world_id} onClick={() => attach(w)}>{attaching === w.world_id ? "Adding…" : "Add"}</button>}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <Actions>
+          <button className="btn btn-ghost" onClick={onClose}>Close</button>
         </Actions>
       </div>
     </div>

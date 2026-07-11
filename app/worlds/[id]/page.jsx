@@ -74,6 +74,10 @@ export default function WorldDetail() {
   if (!data) return <div className="subtle" style={{ fontWeight: 700 }}>Loading…</div>;
   const { world, live, events, sessions, schedules, backups } = data;
   const running = world.running;
+  // Agent-backed worlds run on another machine but expose full machine-level
+  // control (start/stop, console, backups) through the agent, so the UI treats
+  // them like local worlds rather than REST-only remote worlds.
+  const agentBacked = !!world.agent_url;
 
   return (
     <div>
@@ -107,9 +111,9 @@ export default function WorldDetail() {
           </div>
           <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
             <button className="btn btn-ghost" onClick={() => setCustomizing(true)} title="Customize"><Icon name="image" /> Customize</button>
-            {world.remote ? (
-              // Remote worlds: no local process to start/restart/update. Only a
-              // graceful REST shutdown is possible while the server is up.
+            {world.remote && !agentBacked ? (
+              // REST-only remote worlds: no local process to start/restart/update.
+              // Only a graceful REST shutdown is possible while the server is up.
               running && (
                 <button className="btn btn-danger" disabled={busy} onClick={() => act("stop")}><Icon name="stop" /> Stop</button>
               )
@@ -121,7 +125,7 @@ export default function WorldDetail() {
             ) : (
               <button className="btn btn-primary" disabled={busy} onClick={() => act("start")}><Icon name="play" /> {busy === "start" ? "Starting…" : "Start"}</button>
             )}
-            {!world.remote && (
+            {(!world.remote || agentBacked) && (
               <button className="btn btn-amber" disabled={busy || running || world.status === "updating"} onClick={doUpdate}><Icon name="download" /> {busy === "update" || world.status === "updating" ? "Updating…" : "Update"}</button>
             )}
           </div>
@@ -145,8 +149,15 @@ export default function WorldDetail() {
       {/* Tabs — remote worlds only expose what the REST API can do (no local
           console, settings file, backups, schedule or mods). */}
       {(() => {
+        // REST-only remote: what the Palworld REST API can do. Agent-backed: adds
+        // the machine-level tabs the agent proxies (console, backups).
         const REMOTE_TABS = new Set(["overview", "players", "discord", "admin"]);
-        const visibleTabs = world.remote ? TABS.filter((t) => REMOTE_TABS.has(t.id)) : TABS;
+        const AGENT_TABS = new Set(["overview", "players", "console", "backups", "discord", "admin"]);
+        const visibleTabs = agentBacked
+          ? TABS.filter((t) => AGENT_TABS.has(t.id))
+          : world.remote
+            ? TABS.filter((t) => REMOTE_TABS.has(t.id))
+            : TABS;
         return (
       <div style={{ display: "flex", gap: "0.4rem", marginBottom: "1rem", flexWrap: "wrap" }}>
         {visibleTabs.map((t) => (
@@ -300,7 +311,9 @@ function ConnectionBar({ world }) {
   // connect line when a game port was provided.
   if (world.remote) {
     if (!world.game_port) return null;
-    const rurl = `${world.rest_api_host || "server"}:${world.game_port}`;
+    let host = world.rest_api_host || "server";
+    if (world.agent_url) { try { host = new URL(world.agent_url).hostname; } catch {} }
+    const rurl = `${host}:${world.game_port}`;
     return (
       <div style={{ marginTop: "1.1rem", display: "flex", gap: "0.6rem", flexWrap: "wrap", alignItems: "center" }}>
         <div className="panel-inset" style={{ display: "flex", alignItems: "center", gap: "0.7rem", padding: "0.55rem 0.9rem", flex: 1, minWidth: 260 }}>

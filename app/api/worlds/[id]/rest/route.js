@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 const rest = require("@/lib/restclient");
 const dbm = require("@/lib/db");
+const agent = require("@/lib/agentclient");
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -8,7 +9,19 @@ export const runtime = "nodejs";
 export async function POST(req, { params }) {
   const w = dbm.getWorld(params.id);
   if (!w) return NextResponse.json({ ok: false, error: "not found" }, { status: 404 });
-  const { command, message, userid, waittime } = await req.json();
+  const payload = await req.json();
+  // Agent-backed: the agent holds the REST credentials and talks to the server on
+  // its own loopback — forward the command verbatim.
+  if (agent.isAgentBacked(w)) {
+    try {
+      const res = await agent.worldRequest(w, "POST", "/rest", payload);
+      if (res.status === 401) return NextResponse.json({ ok: false, error: "The agent rejected the token (401)." }, { status: 502 });
+      return NextResponse.json(res.json || { ok: res.status < 300 }, { status: res.status });
+    } catch (e) {
+      return NextResponse.json({ ok: false, error: `Agent unreachable: ${e.message}` }, { status: 502 });
+    }
+  }
+  const { command, message, userid, waittime } = payload;
   try {
     let out;
     switch (command) {

@@ -11,6 +11,8 @@
     "dev": "concurrently -k -n next,electron -c cyan,magenta \"npm:dev:next\" \"npm:dev:electron\"",
     "build:next": "next build",
     "start:next": "next start -p 4317",
+    "agent": "node agent/start.js",
+    "agent:build": "npm run build:next && npm run prepare:standalone",
     "pack": "npm run build:next && npm run prepare:standalone && electron-builder --dir",
     "dist": "npm run build:next && npm run prepare:standalone && electron-builder -wl",
     "dist:win": "npm run build:next && npm run prepare:standalone && electron-builder --win",

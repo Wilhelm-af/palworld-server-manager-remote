@@ -6,6 +6,17 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **PSM Agent — full control of a server on another machine.** Run the manager
+  headless on the box that hosts your Palworld servers (`npm run agent`) and connect
+  to it from the desktop app with **New world → Connect via PSM agent**. Unlike
+  REST-only remote worlds, agent-backed worlds get the machine-level operations too:
+  **start / stop / restart, live console streaming, backups, updates, and player
+  admin**, all proxied to and executed on the agent's machine. The agent binds to the
+  network and is protected by a bearer token (auto-generated on first run); all
+  `/api/*` calls require it, with a single credential-free `/api/agent/ping` liveness
+  probe. Connecting via an agent only stores a mapping locally — removing the world in
+  the desktop app disconnects it and never touches the server or its files. See
+  `docs/agent.md` for deployment and hardening (VPN/HTTPS, systemd).
 - **Manage servers on another machine (remote worlds).** A new **Connect to remote
   server** option under *Your worlds → New world* registers a Palworld server running
   elsewhere (a VPS, home server, or one reached through a tunnel) and administers it

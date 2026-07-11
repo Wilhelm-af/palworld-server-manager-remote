@@ -5,6 +5,7 @@ const sup = require("@/lib/supervisor");
 const rest = require("@/lib/restclient");
 const ini = require("@/lib/ini");
 const steam = require("@/lib/steamcmd");
+const agent = require("@/lib/agentclient");
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -12,6 +13,35 @@ export const runtime = "nodejs";
 export async function GET(_req, { params }) {
   let w = dbm.getWorld(params.id);
   if (!w) return NextResponse.json({ ok: false, error: "not found" }, { status: 404 });
+  // Agent-backed world: the real state lives on the agent. Proxy its detail and
+  // overlay our own presentation fields (name/icon/colors) plus schedules/backups
+  // rows the agent already returns.
+  if (agent.isAgentBacked(w)) {
+    try {
+      const res = await agent.worldRequest(w, "GET", "");
+      if (res.status === 401) return NextResponse.json({ ok: false, error: "The agent rejected the token (401)." }, { status: 502 });
+      const d = res.json || {};
+      const aw = d.world || {};
+      return NextResponse.json({
+        ok: true,
+        world: { ...w, running: !!aw.running, status: aw.status || (aw.running ? "running" : "stopped") },
+        live: d.live || { info: null, players: null, metrics: null, settings: null },
+        events: d.events || [],
+        sessions: d.sessions || [],
+        schedules: d.schedules || [],
+        backups: d.backups || [],
+      });
+    } catch (e) {
+      // Agent unreachable — return the local shell so the UI still renders with a
+      // "stopped/offline" status rather than erroring out.
+      return NextResponse.json({
+        ok: true,
+        world: { ...w, running: false, status: "stopped", agentError: e.message },
+        live: { info: null, players: null, metrics: null, settings: null },
+        events: dbm.listEvents(w.world_id, 40), sessions: [], schedules: [], backups: [],
+      });
+    }
+  }
   // Remote worlds own no local install, so there's no Steam manifest to read.
   if (!w.remote && !w.build_id) {
     try {
@@ -73,7 +103,7 @@ export async function PATCH(req, { params }) {
     dbm.logEvent(params.id, "settings", `Install folder changed to ${info.installDir}`);
   }
 
-  const allowed = ["display_name", "admin_password", "autostart", "crash_guard", "rest_api_enabled", "extra_args", "game_port", "query_port", "rest_api_port", "rcon_port", "community_server", "mods_enabled", "discord_webhook", "notify_events", "discord_relay_chat", "rest_api_host", "rest_api_tls", "rest_api_base"];
+  const allowed = ["display_name", "admin_password", "autostart", "crash_guard", "rest_api_enabled", "extra_args", "game_port", "query_port", "rest_api_port", "rcon_port", "community_server", "mods_enabled", "discord_webhook", "notify_events", "discord_relay_chat", "rest_api_host", "rest_api_tls", "rest_api_base", "agent_url", "agent_token"];
   const clean = {};
   for (const k of allowed) if (k in patch) clean[k] = patch[k];
   // notify_events is stored as a JSON string column; accept an object from the client.

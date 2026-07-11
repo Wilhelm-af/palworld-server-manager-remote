@@ -114,6 +114,18 @@ tabs are hidden for remote worlds; run them from a manager installed on the serv
 > networks (LAN, VPN, or an authenticated tunnel) rather than exposing it to the open
 > internet — REST auth is a single shared password over Basic auth.
 
+### Full remote control with a PSM agent
+
+REST-only management can't start the server, show console logs, or take backups, because
+those need access to the server's own machine. For that, run a **PSM agent** on the machine
+that hosts your servers — it's the same manager server, headless and token-protected — and
+connect to it with **New world → Connect via PSM agent**. Agent-backed worlds get full
+control: **start / stop / restart, live console, backups, updates, and players**, all
+running on the agent's machine.
+
+See **[docs/agent.md](docs/agent.md)** for how to install, run (`npm run agent`), and
+secure the agent.
+
 ---
 
 ## Dedicated vs community servers

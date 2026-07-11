@@ -17,6 +17,19 @@ export default function AdminPanel({ world, running, onChange }) {
 
   // Remote (REST-managed) worlds edit their connection instead of a local install.
   const remote = !!world.remote;
+  const agentBacked = !!world.agent_url;
+  const [agentUrl, setAgentUrl] = useState(world.agent_url || "");
+  const [agentToken, setAgentToken] = useState(world.agent_token || "");
+  const [savingAgent, setSavingAgent] = useState(false);
+  const saveAgent = async () => {
+    setSavingAgent(true);
+    try {
+      await api(`/api/worlds/${world.world_id}`, { method: "PATCH", body: { agent_url: agentUrl.trim(), agent_token: agentToken.trim() } });
+      toast("Agent connection saved", "success");
+      onChange();
+    } catch (e) { toast(e.message, "error"); }
+    finally { setSavingAgent(false); }
+  };
   const [conn, setConn] = useState(world.rest_api_base ? "url" : "hostport");
   const [rhost, setRhost] = useState(world.rest_api_host || "");
   const [rport, setRport] = useState(world.rest_api_port || 0);
@@ -69,9 +82,11 @@ export default function AdminPanel({ world, running, onChange }) {
     try {
       // Remote worlds have no local launch flags — only the display name (and admin
       // password, which doubles as the REST credential) are meaningful here.
-      const body = remote
-        ? { display_name: name, admin_password: password }
-        : { display_name: name, admin_password: password, extra_args: extraArgs, autostart: autostart ? 1 : 0, crash_guard: crashGuard ? 1 : 0, community_server: community ? 1 : 0 };
+      const body = agentBacked
+        ? { display_name: name }
+        : remote
+          ? { display_name: name, admin_password: password }
+          : { display_name: name, admin_password: password, extra_args: extraArgs, autostart: autostart ? 1 : 0, crash_guard: crashGuard ? 1 : 0, community_server: community ? 1 : 0 };
       await api(`/api/worlds/${world.world_id}`, { method: "PATCH", body });
       toast("Profile saved", "success");
       onChange();
@@ -97,10 +112,12 @@ export default function AdminPanel({ world, running, onChange }) {
             <label className="label">Display name</label>
             <input className="input" value={name} onChange={(e) => setName(e.target.value)} />
           </div>
+          {!agentBacked && (
           <div>
             <label className="label">Admin password (REST API)</label>
             <input className="input" value={password} onChange={(e) => setPassword(e.target.value)} />
           </div>
+          )}
           {!remote && (
           <div style={{ gridColumn: "1 / -1" }}>
             <label className="label">Extra launch arguments</label>
@@ -164,7 +181,31 @@ export default function AdminPanel({ world, running, onChange }) {
       </section>
       )}
 
-      {remote ? (
+      {agentBacked ? (
+      <section>
+        <h3 className="heading" style={{ fontSize: "1rem" }}>Agent connection</h3>
+        <p className="subtle" style={{ fontWeight: 600, fontSize: "0.8rem", marginTop: 0, marginBottom: "0.6rem" }}>
+          This world is managed through a PSM agent on its own machine. Start/stop, console,
+          backups and players are all proxied to the agent. Update the address or rotate the token here.
+        </p>
+        <div style={{ display: "grid", gap: "0.7rem" }}>
+          <div>
+            <label className="label">Agent URL</label>
+            <input className="input" value={agentUrl} onChange={(e) => setAgentUrl(e.target.value)} placeholder="http://192.168.1.50:4317" />
+          </div>
+          <div>
+            <label className="label">Access token</label>
+            <input className="input" type="password" value={agentToken} onChange={(e) => setAgentToken(e.target.value)} />
+          </div>
+        </div>
+        <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "0.9rem" }}>
+          <button className="btn btn-primary" onClick={saveAgent} disabled={savingAgent}><Icon name="download" /> {savingAgent ? "Saving…" : "Save agent connection"}</button>
+        </div>
+        <p className="subtle" style={{ fontWeight: 700, fontSize: "0.74rem", marginTop: "0.5rem" }}>
+          Deleting this world here only disconnects it — the server and its files on the agent are untouched.
+        </p>
+      </section>
+      ) : remote ? (
       <section>
         <h3 className="heading" style={{ fontSize: "1rem" }}>Remote connection</h3>
         <p className="subtle" style={{ fontWeight: 600, fontSize: "0.8rem", marginTop: 0, marginBottom: "0.6rem" }}>
